@@ -189,8 +189,14 @@ class MainActivity : AppCompatActivity() {
         currentPin = String.format("%04d", Random.nextInt(10000))
         currentUrl = "http://$ipAddress:${CastService.PORT}/?pin=$currentPin"
 
-        val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        projectionLauncher.launch(projectionManager.createScreenCaptureIntent())
+        try {
+            val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val intent = projectionManager.createScreenCaptureIntent()
+            projectionLauncher.launch(intent)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            Toast.makeText(this, "Screen projection is not supported or disabled on this device", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun stopCastingFlow() {
