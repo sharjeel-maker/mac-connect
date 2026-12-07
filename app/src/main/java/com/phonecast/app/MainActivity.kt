@@ -262,7 +262,8 @@ class MainActivity : AppCompatActivity() {
                         ipInt shr 16 and 0xff,
                         ipInt shr 24 and 0xff
                     )
-                    if (ip != "0.0.0.0") {
+                    // If WifiManager gives 10.255.x.x (cellular CGNAT bug on Android), reject it and fall back to interface search
+                    if (ip != "0.0.0.0" && !ip.startsWith("10.255.")) {
                         return ip
                     }
                 }
@@ -280,7 +281,7 @@ class MainActivity : AppCompatActivity() {
 
                 val name = networkInterface.name.lowercase(Locale.US)
                 val isCellular = name.contains("rmnet") || name.contains("ccmni") || name.contains("pdp") || 
-                                 name.contains("v4-") || name.contains("dummy")
+                                 name.contains("v4-") || name.contains("dummy") || name.contains("bond") || name.contains("usb")
 
                 if (isCellular) continue
 
@@ -293,6 +294,7 @@ class MainActivity : AppCompatActivity() {
 
                     val hostAddress = inetAddress.hostAddress ?: continue
                     if (hostAddress.contains(":")) continue // Skip IPv6
+                    if (hostAddress.startsWith("10.255.")) continue // Blacklist carrier CGNAT 10.255 specifically
 
                     if (isWifiName) {
                         preferredIp = hostAddress
