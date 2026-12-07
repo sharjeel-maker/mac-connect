@@ -249,9 +249,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun getWifiIpAddress(): String? {
         try {
-            // 1. Try WifiManager first
+            // 1. Try WifiManager directly
             val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            if (wifiManager != null && wifiManager.isWifiEnabled) {
+            if (wifiManager != null) {
                 val ipInt = wifiManager.connectionInfo.ipAddress
                 if (ipInt != 0) {
                     val ip = String.format(
@@ -262,28 +262,30 @@ class MainActivity : AppCompatActivity() {
                         ipInt shr 16 and 0xff,
                         ipInt shr 24 and 0xff
                     )
-                    // Ensure it is not loopback, zero, or carrier CGNAT
-                    if (ip != "0.0.0.0" && !ip.startsWith("10.255.")) {
+                    if (ip != "0.0.0.0") {
                         return ip
                     }
                 }
             }
 
-            // 2. Iterate network interfaces strictly looking for wlan/eth/ap/swlan
+            // 2. Iterate network interfaces: prioritize wlan/eth/ap, then any non-cellular interface
             val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
-            var wlanIp: String? = null
+            val interfacesList = interfaces.toList()
+
+            var preferredIp: String? = null
             var fallbackIp: String? = null
 
-            for (networkInterface in interfaces) {
+            for (networkInterface in interfacesList) {
                 if (!networkInterface.isUp || networkInterface.isLoopback) continue
-                
+
                 val name = networkInterface.name.lowercase(Locale.US)
-                
-                // Hard filter out any non-Wi-Fi / cellular / VPN / P2P interface
-                val isWifiInterface = name.startsWith("wlan") || name.startsWith("swlan") || name.startsWith("ap") || name.startsWith("eth")
-                if (!isWifiInterface) {
-                    continue
-                }
+                val isCellular = name.contains("rmnet") || name.contains("ccmni") || name.contains("pdp") || 
+                                 name.contains("v4-") || name.contains("dummy")
+
+                if (isCellular) continue
+
+                val isWifiName = name.contains("wlan") || name.contains("eth") || name.contains("ap") || 
+                                 name.contains("swlan") || name.contains("tiwlan") || name.contains("en")
 
                 val addresses = networkInterface.inetAddresses
                 for (inetAddress in addresses) {
@@ -291,37 +293,18 @@ class MainActivity : AppCompatActivity() {
 
                     val hostAddress = inetAddress.hostAddress ?: continue
                     if (hostAddress.contains(":")) continue // Skip IPv6
-                    if (hostAddress.startsWith("10.255.")) continue // HARD REJECT cellular CGNAT range
 
-                    wlanIp = hostAddress
-                    break
-                }
-                if (wlanIp != null) return wlanIp
-            }
-
-            // 3. Final fallback across any non-cellular interface if wlan wasn't named standard
-            if (wlanIp == null) {
-                for (networkInterface in interfaces) {
-                    if (!networkInterface.isUp || networkInterface.isLoopback) continue
-                    val name = networkInterface.name.lowercase(Locale.US)
-                    if (name.contains("rmnet") || name.contains("ccmni") || name.contains("p2p") || 
-                        name.contains("tun") || name.contains("dummy") || name.contains("pdp") || name.contains("v4-")) {
-                        continue
-                    }
-                    val addresses = networkInterface.inetAddresses
-                    for (inetAddress in addresses) {
-                        if (inetAddress.isLoopbackAddress) continue
-                        val hostAddress = inetAddress.hostAddress ?: continue
-                        if (hostAddress.contains(":")) continue
-                        if (hostAddress.startsWith("10.255.")) continue
-                        fallbackIp = hostAddress
+                    if (isWifiName) {
+                        preferredIp = hostAddress
                         break
+                    } else if (fallbackIp == null) {
+                        fallbackIp = hostAddress
                     }
-                    if (fallbackIp != null) break
                 }
+                if (preferredIp != null) return preferredIp
             }
 
-            return wlanIp ?: fallbackIp
+            return preferredIp ?: fallbackIp
         } catch (e: Exception) {
             e.printStackTrace()
         }
