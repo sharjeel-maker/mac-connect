@@ -260,16 +260,19 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // Fallback: search network interfaces, strictly ignoring 10.255.* cellular CGNAT and rmnet/p2p/tun
+            // Fallback: search network interfaces strictly targeting wlan/eth/ap/swlan
             val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
-            var preferredIp: String? = null
-            var fallbackIp: String? = null
+            var wlanIp: String? = null
+            var privateClassBIp: String? = null
+            var privateClassCIp: String? = null
 
             for (networkInterface in interfaces) {
                 if (!networkInterface.isUp || networkInterface.isLoopback) continue
                 
                 val name = networkInterface.name.lowercase()
-                if (name.contains("rmnet") || name.contains("ccmni") || name.contains("p2p") || name.contains("tun") || name.contains("dummy") || name.contains("v4-")) {
+                // Strictly exclude any cellular, virtual, p2p, or tunnel interfaces
+                if (name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("p2p") || 
+                    name.startsWith("tun") || name.startsWith("dummy") || name.contains("v4-") || name.startsWith("pdp")) {
                     continue
                 }
 
@@ -279,20 +282,26 @@ class MainActivity : AppCompatActivity() {
 
                     val hostAddress = inetAddress.hostAddress ?: continue
                     if (hostAddress.contains(":")) continue // Skip IPv6
-                    if (hostAddress.startsWith("10.255.")) continue // Skip carrier internal CGNAT range
+
+                    // Ignore carrier cellular CGNAT ranges like 10.255.x.x, 10.x.x.x on non-wlan
+                    if (!name.startsWith("wlan") && !name.startsWith("eth") && !name.startsWith("ap") && !name.startsWith("swlan")) {
+                        if (hostAddress.startsWith("10.")) continue
+                    }
 
                     if (name.startsWith("wlan") || name.startsWith("eth") || name.startsWith("ap") || name.startsWith("swlan")) {
-                        preferredIp = hostAddress
+                        wlanIp = hostAddress
                         break
                     }
 
-                    if (inetAddress.isSiteLocalAddress && fallbackIp == null) {
-                        fallbackIp = hostAddress
+                    if (hostAddress.startsWith("192.168.")) {
+                        privateClassCIp = hostAddress
+                    } else if (hostAddress.startsWith("172.")) {
+                        privateClassBIp = hostAddress
                     }
                 }
-                if (preferredIp != null) return preferredIp
+                if (wlanIp != null) return wlanIp
             }
-            return preferredIp ?: fallbackIp
+            return wlanIp ?: privateClassCIp ?: privateClassBIp
         } catch (e: Exception) {
             e.printStackTrace()
         }
