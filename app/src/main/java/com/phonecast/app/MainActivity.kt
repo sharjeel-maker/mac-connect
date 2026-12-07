@@ -242,10 +242,17 @@ class MainActivity : AppCompatActivity() {
     private fun getWifiIpAddress(): String? {
         try {
             val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
-            var siteLocalFallback: String? = null
+            var wlanIp: String? = null
+            var siteLocalIp: String? = null
 
             for (networkInterface in interfaces) {
                 if (!networkInterface.isUp || networkInterface.isLoopback) continue
+                
+                val name = networkInterface.name.lowercase()
+                // Skip cellular / dummy / tun / p2p interfaces if possible
+                if (name.contains("rmnet") || name.contains("ccmni") || name.contains("p2p") || name.contains("tun")) {
+                    continue
+                }
 
                 val addresses = networkInterface.inetAddresses
                 for (inetAddress in addresses) {
@@ -254,16 +261,19 @@ class MainActivity : AppCompatActivity() {
                     val hostAddress = inetAddress.hostAddress ?: continue
                     if (hostAddress.contains(":")) continue // Skip IPv6
 
-                    if (networkInterface.name.startsWith("wlan", ignoreCase = true)) {
-                        return hostAddress
+                    // Ignore carrier internal 10.255.x.x style addresses if wlan0 exists
+                    if (name.startsWith("wlan") || name.startsWith("eth") || name.startsWith("en")) {
+                        wlanIp = hostAddress
+                        break
                     }
 
-                    if (inetAddress.isSiteLocalAddress) {
-                        siteLocalFallback = hostAddress
+                    if (inetAddress.isSiteLocalAddress && siteLocalIp == null) {
+                        siteLocalIp = hostAddress
                     }
                 }
+                if (wlanIp != null) return wlanIp
             }
-            return siteLocalFallback
+            return wlanIp ?: siteLocalIp
         } catch (e: SocketException) {
             e.printStackTrace()
         }
