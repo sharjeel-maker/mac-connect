@@ -241,16 +241,33 @@ class MainActivity : AppCompatActivity() {
 
     private fun getWifiIpAddress(): String? {
         try {
+            // First try via WifiManager directly
+            val wifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            if (wifiManager != null && wifiManager.isWifiEnabled) {
+                val ipInt = wifiManager.connectionInfo.ipAddress
+                if (ipInt != 0) {
+                    val ip = String.format(
+                        Locale.US,
+                        "%d.%d.%d.%d",
+                        ipInt and 0xff,
+                        ipInt shr 8 and 0xff,
+                        ipInt shr 16 and 0xff,
+                        ipInt shr 24 and 0xff
+                    )
+                    if (ip != "0.0.0.0") return ip
+                }
+            }
+
+            // Fallback: search network interfaces, strictly ignoring 10.255.* cellular CGNAT and rmnet/p2p/tun
             val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
-            var wlanIp: String? = null
-            var siteLocalIp: String? = null
+            var preferredIp: String? = null
+            var fallbackIp: String? = null
 
             for (networkInterface in interfaces) {
                 if (!networkInterface.isUp || networkInterface.isLoopback) continue
                 
                 val name = networkInterface.name.lowercase()
-                // Skip cellular / dummy / tun / p2p interfaces if possible
-                if (name.contains("rmnet") || name.contains("ccmni") || name.contains("p2p") || name.contains("tun")) {
+                if (name.contains("rmnet") || name.contains("ccmni") || name.contains("p2p") || name.contains("tun") || name.contains("dummy") || name.contains("v4-")) {
                     continue
                 }
 
@@ -260,21 +277,21 @@ class MainActivity : AppCompatActivity() {
 
                     val hostAddress = inetAddress.hostAddress ?: continue
                     if (hostAddress.contains(":")) continue // Skip IPv6
+                    if (hostAddress.startsWith("10.255.")) continue // Skip carrier internal CGNAT range
 
-                    // Ignore carrier internal 10.255.x.x style addresses if wlan0 exists
-                    if (name.startsWith("wlan") || name.startsWith("eth") || name.startsWith("en")) {
-                        wlanIp = hostAddress
+                    if (name.startsWith("wlan") || name.startsWith("eth") || name.startsWith("ap") || name.startsWith("swlan")) {
+                        preferredIp = hostAddress
                         break
                     }
 
-                    if (inetAddress.isSiteLocalAddress && siteLocalIp == null) {
-                        siteLocalIp = hostAddress
+                    if (inetAddress.isSiteLocalAddress && fallbackIp == null) {
+                        fallbackIp = hostAddress
                     }
                 }
-                if (wlanIp != null) return wlanIp
+                if (preferredIp != null) return preferredIp
             }
-            return wlanIp ?: siteLocalIp
-        } catch (e: SocketException) {
+            return preferredIp ?: fallbackIp
+        } catch (e: Exception) {
             e.printStackTrace()
         }
         return null
